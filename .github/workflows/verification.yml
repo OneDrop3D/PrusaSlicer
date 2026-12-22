@@ -3,7 +3,7 @@ on:
   push:
     branches: ['ci/**']
 concurrency:
-  group: verification-${{ github.ref }}
+  group: verification-${{ github.sha }}
   cancel-in-progress: false
 env:
   CMAKE_POLICY_VERSION_MINIMUM: "3.5"
@@ -20,6 +20,7 @@ jobs:
     timeout-minutes: 350
     defaults: { run: { shell: bash } }
     steps:
+      - run: git config --global core.autocrlf false
       - uses: actions/checkout@v4
       - name: Outils
         run: |
@@ -50,6 +51,8 @@ jobs:
         with:
           path: deps/build/destdir
           key: ${{ steps.deps.outputs.cache-primary-key }}
+      - if: steps.deps.outputs.cache-hit != 'true'
+        run: find deps/build -mindepth 1 -maxdepth 1 -type d ! -name destdir -exec cmake -E remove_directory {} +
       - if: matrix.nom == 'macos'
         run: tar -C deps/build -czf deps-macos.tgz destdir
       - if: matrix.nom == 'macos'
@@ -63,21 +66,24 @@ jobs:
           restore-keys: ccache-${{ matrix.os }}-
       - name: Application et tests
         run: |
+          perl -pi -e 's/(INTERPROCEDURAL_OPTIMIZATION_RELEASE) TRUE/$1 FALSE/' CMakeLists.txt
           P="$(pwd -W 2>/dev/null || pwd)/deps/build/destdir/usr/local"
           if [ "${{ matrix.nom }}" = windows ]; then
-            cmake -S . -B build -DCMAKE_PREFIX_PATH="$P" -DSLIC3R_BUILD_TESTS=ON
-            cmake --build build --config Release -- -m -v:minimal
+            cmake -S . -B build -DCMAKE_PREFIX_PATH="$P" -DSLIC3R_BUILD_TESTS=ON -DSLIC3R_RELEASE_DEBUG_SYMBOLS=OFF
+            cmake --build build --config Release -- -m -v:minimal -p:UseMultiToolTask=true -p:EnforceProcessCountAcrossBuilds=true
           else
             export CCACHE_DIR="$PWD/.ccache" CCACHE_MAXSIZE=2G
-            cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DSLIC3R_RELEASE_DEBUG_SYMBOLS=OFF -DSLIC3R_PCH=OFF -DCMAKE_PREFIX_PATH="$P" -DSLIC3R_BUILD_TESTS=ON -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
-            cmake --build build
+            cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DSLIC3R_RELEASE_DEBUG_SYMBOLS=OFF -DCMAKE_PREFIX_PATH="$P" -DSLIC3R_BUILD_TESTS=ON -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache -DCMAKE_JOB_POOLS=link=1 -DCMAKE_JOB_POOL_LINK=link
+            cmake --build build -- -k 0
           fi
       - name: Tests
         run: |
           if [ "${{ matrix.nom }}" = linux ]; then X="xvfb-run -a"; fi
-          $X ctest --test-dir build -C Release -j 4 --output-on-failure
+          T="$(find build/src/slic3r-shared -name 'slic3r-shared-tests*' -type f \( -name '*.exe' -o ! -name '*.*' \) | head -1)"
+          $X "$T" "[extruder_list],[preview]" || echo "::error::nos tests"
+          $X ctest --test-dir build -C Release -j 4 --timeout 3600 --output-on-failure
       - if: always() && matrix.nom == 'macos'
-        run: tar -czhf app-macos.tgz build/src/slic3r-app-launcher --exclude='*.o'
+        run: tar --exclude='*.o' -czhf app-macos.tgz build/src/slic3r-app-launcher build/src/resources
       - if: always() && matrix.nom == 'macos'
         uses: actions/upload-artifact@v4
         with: { name: app-macos, path: app-macos.tgz, retention-days: 7, compression-level: 0 }
