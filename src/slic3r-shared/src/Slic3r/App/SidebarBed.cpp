@@ -19,6 +19,7 @@
 #include "Slic3r/App/AppServices.hpp"
 #include "Slic3r/App/IDialogManager.hpp"
 
+#include <fmt/format.h>
 #include <imgui/imgui_internal.h>
 
 using namespace Slic3r::App::Yoga;
