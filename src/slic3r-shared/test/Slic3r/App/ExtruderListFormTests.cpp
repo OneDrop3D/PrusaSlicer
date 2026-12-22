@@ -169,3 +169,17 @@ TEST_CASE_METHOD(
     CHECK(is_enabled(1));
     CHECK(snapshot_count() == 1);
 }
+
+TEST_CASE_METHOD(
+    ExtruderListFormFixture,
+    "The toggle of an extruder takes the whole height of its row",
+    "[extruder_list]"
+)
+{
+    ExtruderListForm* form = add_form();
+    render();
+
+    CHECK(
+        toggle(form, 1)->height() == find_items(*form, "MaterialSettingsButton").at(1)->height()
+    );
+}
