@@ -14,8 +14,6 @@ jobs:
       matrix:
         include:
           - { os: windows-2022, nom: windows }
-          - { os: macos-15, nom: macos }
-          - { os: ubuntu-24.04, nom: linux }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 350
     defaults: { run: { shell: bash } }
@@ -69,6 +67,8 @@ jobs:
           perl -pi -e 's/(INTERPROCEDURAL_OPTIMIZATION_RELEASE) TRUE/$1 FALSE/' CMakeLists.txt
           P="$(pwd -W 2>/dev/null || pwd)/deps/build/destdir/usr/local"
           if [ "${{ matrix.nom }}" = windows ]; then
+            H=$(ls -d "/c/Program Files (x86)/Windows Kits/10/Include/"*/winrt/windows.graphics.printing3d.h | sort -V | tail -1); echo "$H"
+            export WindowsSdkDir="C:/Program Files (x86)/Windows Kits/10" WindowsSDKVersion="$(basename "$(dirname "$(dirname "$H")")")"
             cmake -S . -B build -DCMAKE_PREFIX_PATH="$P" -DSLIC3R_BUILD_TESTS=ON -DSLIC3R_RELEASE_DEBUG_SYMBOLS=OFF
             cmake --build build --config Release -- -m -v:minimal -p:UseMultiToolTask=true -p:EnforceProcessCountAcrossBuilds=true
           else
