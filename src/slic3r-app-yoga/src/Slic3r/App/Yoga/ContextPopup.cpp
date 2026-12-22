@@ -146,7 +146,7 @@ void ContextPopup::render(const Vec2f& pos, const Vec2f& size)
     ImGui::PushStyleVar(ImGuiStyleVar_PopupRounding, m_rounding);
     ImGui::PushStyleVar(ImGuiStyleVar_ChildRounding, m_rounding);
     ImGui::PushStyleVar(ImGuiStyleVar_WindowMinSize, ImVec2(0.f, 0.f));
-    ImGui::PushStyleColor(ImGuiCol_WindowBg, m_background_color.Value);
+    ImGui::PushStyleColor(ImGuiCol_PopupBg, m_background_color.Value);
 
     bool begin = false;
     if (m_flags & ImGuiWindowFlags_ChildMenu) {
