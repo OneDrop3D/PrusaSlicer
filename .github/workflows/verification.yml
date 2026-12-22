@@ -1,0 +1,83 @@
+name: verification
+on:
+  push:
+    branches: ['ci/**']
+concurrency:
+  group: verification-${{ github.ref }}
+  cancel-in-progress: false
+env:
+  CMAKE_POLICY_VERSION_MINIMUM: "3.5"
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: windows-2022, nom: windows }
+          - { os: macos-15, nom: macos }
+          - { os: ubuntu-24.04, nom: linux }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 350
+    defaults: { run: { shell: bash } }
+    steps:
+      - uses: actions/checkout@v4
+      - name: Outils
+        run: |
+          case "${{ matrix.nom }}" in
+            linux)
+              sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc
+              sudo apt-get update -q
+              sudo apt-get install -qy build-essential autoconf cmake ninja-build libtool libglu1-mesa-dev libgtk-3-dev libdbus-1-dev libwebkit2gtk-4.1-dev libhidapi-dev texinfo libegl-dev libwayland-dev gettext xvfb ccache ;;
+            macos) brew install automake autoconf libtool texinfo gettext ninja ccache ;;
+          esac
+      - id: deps
+        uses: actions/cache/restore@v4
+        with:
+          path: deps/build/destdir
+          key: deps-${{ matrix.os }}-${{ hashFiles('deps/**', 'cmake/modules/**') }}
+      - name: Dépendances
+        if: steps.deps.outputs.cache-hit != 'true'
+        run: |
+          if [ "${{ matrix.nom }}" = windows ]; then
+            cmake -S deps -B deps/build -DDEP_DEBUG=OFF
+            cmake --build deps/build --config Release
+          else
+            cmake -S deps -B deps/build -DCMAKE_BUILD_TYPE=Release
+            cmake --build deps/build
+          fi
+      - if: steps.deps.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: deps/build/destdir
+          key: ${{ steps.deps.outputs.cache-primary-key }}
+      - if: matrix.nom == 'macos'
+        run: tar -C deps/build -czf deps-macos.tgz destdir
+      - if: matrix.nom == 'macos'
+        uses: actions/upload-artifact@v4
+        with: { name: deps-macos, path: deps-macos.tgz, retention-days: 7, compression-level: 0 }
+      - if: matrix.nom != 'windows'
+        uses: actions/cache@v4
+        with:
+          path: .ccache
+          key: ccache-${{ matrix.os }}-${{ github.sha }}
+          restore-keys: ccache-${{ matrix.os }}-
+      - name: Application et tests
+        run: |
+          P="$(pwd -W 2>/dev/null || pwd)/deps/build/destdir/usr/local"
+          if [ "${{ matrix.nom }}" = windows ]; then
+            cmake -S . -B build -DCMAKE_PREFIX_PATH="$P" -DSLIC3R_BUILD_TESTS=ON
+            cmake --build build --config Release -- -m -v:minimal
+          else
+            export CCACHE_DIR="$PWD/.ccache" CCACHE_MAXSIZE=2G
+            cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DSLIC3R_RELEASE_DEBUG_SYMBOLS=OFF -DSLIC3R_PCH=OFF -DCMAKE_PREFIX_PATH="$P" -DSLIC3R_BUILD_TESTS=ON -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
+            cmake --build build
+          fi
+      - name: Tests
+        run: |
+          if [ "${{ matrix.nom }}" = linux ]; then X="xvfb-run -a"; fi
+          $X ctest --test-dir build -C Release -j 4 --output-on-failure
+      - if: always() && matrix.nom == 'macos'
+        run: tar -czhf app-macos.tgz build/src/slic3r-app-launcher --exclude='*.o'
+      - if: always() && matrix.nom == 'macos'
+        uses: actions/upload-artifact@v4
+        with: { name: app-macos, path: app-macos.tgz, retention-days: 7, compression-level: 0 }
